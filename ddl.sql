@@ -80,17 +80,26 @@ CREATE TABLE movimento (
 );
 GO
 
--- Evolucao: entidade fraca identificada por pokemon ("anterior")
+-- Evolucao: liga dois Pokemon (anterior -> seguinte)
 -- FK total para cadeia_evolutiva (relacao "pertence")
+-- PK (anterior, seguinte): o mesmo par so aparece uma vez, mas um Pokemon
+-- pode ter varias evolucoes (ex: Eevee)
 CREATE TABLE evolucao (
     numero_pokedex_anterior  INT           NOT NULL,
+    numero_pokedex_seguinte  INT           NOT NULL,
     cadeia_evolutiva_id      INT           NOT NULL,
     condicao                 VARCHAR(200)  NOT NULL,
-    CONSTRAINT PK_evolucao PRIMARY KEY (numero_pokedex_anterior, condicao),
+    CONSTRAINT PK_evolucao PRIMARY KEY (numero_pokedex_anterior, numero_pokedex_seguinte),
     CONSTRAINT FK_evolucao_anterior FOREIGN KEY (numero_pokedex_anterior)
         REFERENCES pokemon (numero_pokedex) ON DELETE CASCADE,
+    -- sem CASCADE: o SQL Server nao deixa ter dois caminhos de cascade
+    -- da mesma tabela (pokemon) para a mesma tabela (evolucao)
+    CONSTRAINT FK_evolucao_seguinte FOREIGN KEY (numero_pokedex_seguinte)
+        REFERENCES pokemon (numero_pokedex),
     CONSTRAINT FK_evolucao_cadeia FOREIGN KEY (cadeia_evolutiva_id)
-        REFERENCES cadeia_evolutiva (id)
+        REFERENCES cadeia_evolutiva (id),
+    -- um Pokemon nao pode evoluir para si proprio
+    CONSTRAINT CK_evolucao_diferentes CHECK (numero_pokedex_anterior <> numero_pokedex_seguinte)
 );
 GO
 
@@ -118,13 +127,4 @@ CREATE TABLE pokemon_movimento (
     CONSTRAINT FK_pm_movimento FOREIGN KEY (movimento_nome)
         REFERENCES movimento (nome)
 );
-GO
-
--- evolucao: chave passa a ser (numero_pokedex_anterior, condicao)
-ALTER TABLE evolucao DROP CONSTRAINT PK_evolucao;
-ALTER TABLE evolucao ADD CONSTRAINT PK_evolucao PRIMARY KEY (numero_pokedex_anterior, condicao);
-GO
-
--- pokemon_movimento: nivel passa a aceitar NULL (TM / evolucao)
-ALTER TABLE pokemon_movimento ALTER COLUMN nivel INT NULL;
 GO
