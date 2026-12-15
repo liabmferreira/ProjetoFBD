@@ -8,24 +8,26 @@ Application.Run(new Janela());
 
 class Janela : MaterialForm
 {
-    const string ConnStr = "Server=localhost;Database=pokemon_db;User Id=sa;Password=Password123!;TrustServerCertificate=True;";
+    const string ConnStr = "Server=localhost;Database=pokemon_db;Integrated Security=True;TrustServerCertificate=True;";
 
-    readonly MaterialComboBox cbTabelas = new() { Width = 250, Hint = "Selecionar Tabela" };
-    readonly MaterialTextBox2 txtPesquisa = new() { Width = 300, Hint = "Pesquisar Pokémon por nome..." };
+    readonly ComboBox cbTabelas = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Font = Estilo.Letra(22), ForeColor = Estilo.Texto, BackColor = Color.White };
+    readonly TextBox txtPesquisa = new() { AutoSize = false, Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, PlaceholderText = "Pesquisar Pokémon por nome...", Font = Estilo.Letra(24), ForeColor = Estilo.Texto };
     readonly DataGridView grid = new() { Dock = DockStyle.Fill };
-    readonly DataGridView gridPokemon = new() { Dock = DockStyle.Fill, ReadOnly = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false };
-    readonly DataGridView gridMov = new() { Dock = DockStyle.Fill, ReadOnly = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect };
+    readonly DataGridView gridPokemon = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false };
+    readonly DataGridView gridMov = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect };
 
     // Controlos do Cartão de Detalhes (Pokédex)
-    readonly Label lblNumeroNome = new() { Font = new Font("Segoe UI", 16, FontStyle.Bold), ForeColor = Color.FromArgb(198, 40, 40), AutoSize = true };
-    readonly Label lblGeracao = new() { Font = new Font("Segoe UI", 9, FontStyle.Bold), ForeColor = Color.Gray, AutoSize = true };
-    readonly Label lblBadgeTipo1 = new() { Font = new Font("Segoe UI", 9, FontStyle.Bold), ForeColor = Color.White, AutoSize = true, Padding = new Padding(10, 4, 10, 4), Margin = new Padding(0, 4, 6, 4) };
-    readonly Label lblBadgeTipo2 = new() { Font = new Font("Segoe UI", 9, FontStyle.Bold), ForeColor = Color.White, AutoSize = true, Padding = new Padding(10, 4, 10, 4), Margin = new Padding(0, 4, 0, 4) };
-    readonly Label lblInfoFisica = new() { Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(66, 66, 66), AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
-    readonly Label lblHabilidades = new() { Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(40, 40, 40), AutoSize = true, MaximumSize = new Size(380, 0) };
-    readonly Label lblEvolucao = new() { Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(40, 40, 40), AutoSize = true, MaximumSize = new Size(380, 0), Margin = new Padding(0, 4, 0, 0) };
-    readonly Label lblTotalStats = new() { Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Color.FromArgb(198, 40, 40), AutoSize = true };
-    readonly Dictionary<string, (ProgressBar barra, Label valor)> barrasStats = new();
+    readonly Cartao cartaoNome = new("Nome");
+    readonly Label lblCategoria = CriarLabel(22, ContentAlignment.MiddleCenter);
+    readonly PlacaTipo placaTipo1 = new();
+    readonly PlacaTipo placaTipo2 = new();
+    readonly Label lblGeracao = CriarLabel(22, ContentAlignment.MiddleCenter);
+    readonly Label lblAltura = CriarLabel(24, ContentAlignment.MiddleLeft);
+    readonly Label lblPeso = CriarLabel(24, ContentAlignment.MiddleLeft);
+    readonly Label lblHabilidades = CriarLabel(20, ContentAlignment.MiddleLeft);
+    readonly Label lblEvolucao = CriarLabel(20, ContentAlignment.MiddleLeft);
+    readonly Label lblTotalStats = CriarLabel(24, ContentAlignment.MiddleRight);
+    readonly Dictionary<string, (BarraPixel barra, Label valor)> barrasStats = new();
 
     SqlDataAdapter adapter = null!;
     DataTable tabela = null!;
@@ -33,14 +35,16 @@ class Janela : MaterialForm
     public Janela()
     {
         Text = "Pokédex — Base de Dados";
-        Width = 1280;
-        Height = 760;
+        var ecra = Screen.PrimaryScreen?.WorkingArea.Size ?? new Size(1280, 800);
+        Size = new Size(Math.Min(1280, ecra.Width), Math.Min(820, ecra.Height));
+        MinimumSize = new Size(1000, 680);
         StartPosition = FormStartPosition.CenterScreen;
 
         var skin = MaterialSkinManager.Instance;
+        skin.EnforceBackcolorOnAllComponents = false; // as cores são as de Estilo.cs
         skin.AddFormToManage(this);
         skin.Theme = MaterialSkinManager.Themes.LIGHT;
-        skin.ColorScheme = new ColorScheme(Primary.Red600, Primary.Red800, Primary.Red100, Accent.LightBlue200, TextShade.WHITE);
+        skin.ColorScheme = new ColorScheme(Primary.Red600, Primary.Grey900, Primary.Red100, Accent.LightBlue200, TextShade.WHITE);
 
         cbTabelas.Items.AddRange(new object[]
         {
@@ -51,47 +55,79 @@ class Janela : MaterialForm
         foreach (var g in new[] { grid, gridPokemon, gridMov }) Estilizar(g);
 
         // --- ABA 1: POKÉDEX ---
-        var btnLimpar = new MaterialButton { Text = "Limpar", Type = MaterialButton.MaterialButtonType.Outlined };
-        var topoPesquisa = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 68, Padding = new Padding(12, 10, 12, 5) };
-        topoPesquisa.Controls.AddRange(new Control[] { txtPesquisa, btnLimpar });
+        var btnLimpar = new BotaoDS("LIMPAR", 100, 48);
+        var caixaPesquisa = new Cartao { Padding = new Padding(14, 8, 18, 10) };
+        caixaPesquisa.Controls.Add(txtPesquisa);
 
-        var divisorPrincipal = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterDistance = 800, Padding = new Padding(10) };
-        var divisorEsquerda = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 340 };
+        var btnAdicionar = new BotaoDS("ADICIONAR", 130, 48);
+        var btnRemover = new BotaoDS("REMOVER", 120, 48);
 
-        var painelLista = new Panel { Dock = DockStyle.Fill };
-        painelLista.Controls.Add(gridPokemon);
-        painelLista.Controls.Add(CriarTituloSecao("LISTA DE POKÉMON"));
+        var topoPesquisa = CriarTabuleiro(new[] { -100, 110, 140, 130 }, new[] { -100 });
+        topoPesquisa.Controls.Add(caixaPesquisa, 0, 0);
+        topoPesquisa.Controls.Add(btnLimpar, 1, 0);
+        topoPesquisa.Controls.Add(btnAdicionar, 2, 0);
+        topoPesquisa.Controls.Add(btnRemover, 3, 0);
 
-        var painelMov = new Panel { Dock = DockStyle.Fill };
-        painelMov.Controls.Add(gridMov);
-        painelMov.Controls.Add(CriarTituloSecao("MOVIMENTOS APRENDIDOS"));
+        var cartaoLista = new Cartao("LISTA DE POKÉMON");
+        cartaoLista.Controls.Add(gridPokemon);
+        var cartaoMov = new Cartao("MOVIMENTOS APRENDIDOS", lados: true);
+        cartaoMov.Controls.Add(gridMov);
 
-        divisorEsquerda.Panel1.Controls.Add(painelLista);
-        divisorEsquerda.Panel2.Controls.Add(painelMov);
-        divisorPrincipal.Panel1.Controls.Add(divisorEsquerda);
-        divisorPrincipal.Panel2.Controls.Add(CriarCartaoDetalhes());
+        var esquerda = CriarTabuleiro(new[] { -100 }, new[] { 60, -58, -42 });
+        esquerda.Controls.Add(topoPesquisa, 0, 0);
+        esquerda.Controls.Add(cartaoLista, 0, 1);
+        esquerda.Controls.Add(cartaoMov, 0, 2);
 
-        var abaPokemon = new TabPage("Pokédex");
-        abaPokemon.Controls.Add(divisorPrincipal);
-        abaPokemon.Controls.Add(topoPesquisa);
+        var principal = CriarTabuleiro(new[] { -62, -38 }, new[] { -100 });
+        principal.Padding = new Padding(8, 6, 8, 4);
+        principal.Controls.Add(esquerda, 0, 0);
+        principal.Controls.Add(CriarCartaoDetalhes(), 1, 0);
+
+        var abaPokemon = new PaginaGrelha("Pokédex");
+        abaPokemon.Controls.Add(principal);
 
         // --- ABA 2: GESTÃO DE TABELAS ---
-        var btnGuardar = new MaterialButton { Text = "Guardar Alterações" };
-        var btnRecarregar = new MaterialButton { Text = "Recarregar", Type = MaterialButton.MaterialButtonType.Outlined };
-        var topo = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 68, Padding = new Padding(12, 10, 12, 5) };
-        topo.Controls.AddRange(new Control[] { cbTabelas, btnGuardar, btnRecarregar });
+        var btnGuardar = new BotaoDS("GUARDAR", 150, 48);
+        var btnRecarregar = new BotaoDS("RECARREGAR", 160, 48);
+        var caixaTabelas = new Cartao { Padding = new Padding(10, 8, 14, 10) };
+        caixaTabelas.Controls.Add(cbTabelas);
 
-        var abaTabelas = new TabPage("Gerir Tabelas");
-        abaTabelas.Controls.Add(grid);
-        abaTabelas.Controls.Add(topo);
+        var topo = CriarTabuleiro(new[] { 300, 160, 170, -100 }, new[] { -100 });
+        topo.Controls.Add(caixaTabelas, 0, 0);
+        topo.Controls.Add(btnGuardar, 1, 0);
+        topo.Controls.Add(btnRecarregar, 2, 0);
 
+        var cartaoTabela = new Cartao("GERIR TABELAS");
+        cartaoTabela.Controls.Add(grid);
+
+        var gestao = CriarTabuleiro(new[] { -100 }, new[] { 60, -100 });
+        gestao.Padding = new Padding(8, 6, 8, 4);
+        gestao.Controls.Add(topo, 0, 0);
+        gestao.Controls.Add(cartaoTabela, 0, 1);
+
+        var abaTabelas = new PaginaGrelha("Gerir Tabelas");
+        abaTabelas.Controls.Add(gestao);
+
+        // --- MENU ---
         var abas = new MaterialTabControl { Dock = DockStyle.Fill };
         abas.TabPages.Add(abaPokemon);
         abas.TabPages.Add(abaTabelas);
-        var seletor = new MaterialTabSelector { Dock = DockStyle.Top, BaseTabControl = abas };
+
+        var menuPokedex = new BotaoDS("POKÉDEX", 220, 56, bola: true) { Selecionado = true };
+        var menuTabelas = new BotaoDS("TABELAS", 220, 56, bola: false);
+        var menu = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 64, Padding = new Padding(8, 0, 0, 0), BackColor = Color.FromArgb(226, 226, 230) };
+        menu.Controls.AddRange(new Control[] { menuPokedex, menuTabelas });
 
         Controls.Add(abas);
-        Controls.Add(seletor);
+        Controls.Add(menu);
+
+        menuPokedex.Click += (_, _) => abas.SelectedIndex = 0;
+        menuTabelas.Click += (_, _) => abas.SelectedIndex = 1;
+        abas.SelectedIndexChanged += (_, _) =>
+        {
+            menuPokedex.Selecionado = abas.SelectedIndex == 0;
+            menuTabelas.Selecionado = abas.SelectedIndex == 1;
+        };
 
         // Eventos
         cbTabelas.SelectedIndexChanged += (_, _) => CarregarTabela();
@@ -99,67 +135,89 @@ class Janela : MaterialForm
         btnGuardar.Click += (_, _) => Guardar();
         txtPesquisa.TextChanged += (_, _) => Pesquisar();
         btnLimpar.Click += (_, _) => { txtPesquisa.Text = ""; Pesquisar(); };
+        btnAdicionar.Click += (_, _) => AdicionarPokemon();
+        grid.DataError += (_, e) =>
+        {
+            // Ex.: letras numa coluna de números
+            MessageBox.Show(this, $"Valor inválido na coluna {grid.Columns[e.ColumnIndex].Name}.", "Erro");
+            e.Cancel = true;
+        };
+        btnRemover.Click += (_, _) => RemoverPokemon();
         gridPokemon.SelectionChanged += (_, _) => AtualizarDetalhesEMovimentos();
 
         cbTabelas.SelectedIndex = 0;
         Pesquisar();
     }
 
-    static Label CriarTituloSecao(string texto) => new()
+    // Cabeçalho vermelho por cima da barra de título do MaterialForm
+    protected override void OnPaint(PaintEventArgs e)
     {
-        Text = texto,
-        Dock = DockStyle.Top,
-        Height = 26,
-        Font = new Font("Segoe UI", 9, FontStyle.Bold),
-        ForeColor = Color.FromArgb(198, 40, 40),
-        BackColor = Color.FromArgb(245, 245, 245),
-        TextAlign = ContentAlignment.MiddleLeft,
-        Padding = new Padding(6, 0, 0, 0)
+        base.OnPaint(e);
+        var g = e.Graphics;
+        using var vermelho = new SolidBrush(Estilo.Vermelho);
+        using var escuro = new SolidBrush(Estilo.VermelhoEscuro);
+        using var linha = new SolidBrush(Estilo.Preto);
+        g.FillRectangle(vermelho, 0, 24, Width, 40);
+        g.FillRectangle(escuro, 0, 24, 10, 40);
+        g.FillRectangle(escuro, Width - 10, 24, 10, 40);
+        g.FillRectangle(linha, 0, 60, Width, 4);
+        Estilo.Icone(g, true, 18, 26, 2);
+        Estilo.TextoSombra(g, "POKÉDEX", 34, new Rectangle(52, 24, 400, 36), Color.White, Estilo.VermelhoEscuro, TextFormatFlags.Left);
+    }
+
+    static Label CriarLabel(int px, ContentAlignment alinhar) => new()
+    {
+        Dock = DockStyle.Fill,
+        Margin = Padding.Empty,
+        Font = Estilo.Letra(px),
+        ForeColor = Estilo.Texto,
+        BackColor = Color.White,
+        TextAlign = alinhar,
+        AutoEllipsis = true,
+        UseMnemonic = false
     };
+
+    // Medidas positivas são píxeis, negativas são percentagens
+    static Tabuleiro CriarTabuleiro(int[] colunas, int[] linhas)
+    {
+        var t = new Tabuleiro { Dock = DockStyle.Fill, ColumnCount = colunas.Length, RowCount = linhas.Length };
+        foreach (int c in colunas) t.ColumnStyles.Add(new ColumnStyle(c < 0 ? SizeType.Percent : SizeType.Absolute, Math.Abs(c)));
+        foreach (int l in linhas) t.RowStyles.Add(new RowStyle(l < 0 ? SizeType.Percent : SizeType.Absolute, Math.Abs(l)));
+        return t;
+    }
 
     Control CriarCartaoDetalhes()
     {
-        var card = new MaterialCard
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(18),
-            BackColor = Color.White
-        };
+        // Nome e categoria
+        cartaoNome.Controls.Add(lblCategoria);
 
-        var layout = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoScroll = true
-        };
+        // Tipos
+        var tipos = CriarTabuleiro(new[] { -50, -50 }, new[] { -100 });
+        placaTipo1.Dock = placaTipo2.Dock = DockStyle.Fill;
+        tipos.Controls.Add(placaTipo1, 0, 0);
+        tipos.Controls.Add(placaTipo2, 1, 0);
 
-        // Cabeçalho com Geração, Número, Nome, Tipos e Dados Físicos
-        var painelBadges = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 6, 0, 4) };
-        painelBadges.Controls.AddRange(new Control[] { lblBadgeTipo1, lblBadgeTipo2 });
+        // Geração, altura e peso
+        var cartaoGeracao = new Cartao();
+        cartaoGeracao.Controls.Add(lblGeracao);
+        var medidas = CriarTabuleiro(new[] { -100 }, new[] { -50, 4, -50 });
+        medidas.Controls.Add(lblAltura, 0, 0);
+        medidas.Controls.Add(new LinhaPontos(), 0, 1);
+        medidas.Controls.Add(lblPeso, 0, 2);
+        var cartaoMedidas = new Cartao();
+        cartaoMedidas.Controls.Add(medidas);
+        var fisico = CriarTabuleiro(new[] { -42, -58 }, new[] { -100 });
+        fisico.Controls.Add(cartaoGeracao, 0, 0);
+        fisico.Controls.Add(cartaoMedidas, 1, 0);
 
-        layout.Controls.Add(lblGeracao);
-        layout.Controls.Add(lblNumeroNome);
-        layout.Controls.Add(painelBadges);
-        layout.Controls.Add(lblInfoFisica);
-        layout.Controls.Add(CriarSeparador());
+        // Habilidades e evolução
+        var textos = CriarTabuleiro(new[] { -100 }, new[] { -50, -50 });
+        textos.Controls.Add(lblHabilidades, 0, 0);
+        textos.Controls.Add(lblEvolucao, 0, 1);
+        var cartaoTextos = new Cartao(lados: true);
+        cartaoTextos.Controls.Add(textos);
 
-        // Secção Habilidades e Evolução
-        layout.Controls.Add(lblHabilidades);
-        layout.Controls.Add(lblEvolucao);
-        layout.Controls.Add(CriarSeparador());
-
-        // Secção Estatísticas
-        var lblTituloStats = new Label
-        {
-            Text = "ESTATÍSTICAS BASE",
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-            ForeColor = Color.FromArgb(198, 40, 40),
-            AutoSize = true,
-            Margin = new Padding(0, 0, 0, 6)
-        };
-        layout.Controls.Add(lblTituloStats);
-
+        // Estatísticas
         var stats = new[]
         {
             ("hp", "HP"),
@@ -169,34 +227,34 @@ class Janela : MaterialForm
             ("defesa_especial", "Def. Especial"),
             ("velocidade", "Velocidade")
         };
-
-        foreach (var (coluna, nomeBonito) in stats)
+        var linhas = CriarTabuleiro(new[] { 130, 40, -100 }, Enumerable.Repeat(-10, stats.Length + 1).ToArray());
+        for (int i = 0; i < stats.Length; i++)
         {
-            var linha = new TableLayoutPanel { Width = 380, Height = 30, ColumnCount = 3, Margin = new Padding(0, 1, 0, 1) };
-            linha.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
-            linha.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40));
-            linha.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-
-            var lblNome = new Label { Text = nomeBonito, Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(80, 80, 80), TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill };
-            var lblVal = new Label { Text = "0", Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Color.Black, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill };
-            var barra = new ProgressBar { Maximum = 255, Height = 10, Dock = DockStyle.Fill, Margin = new Padding(8, 9, 0, 9) };
-
-            linha.Controls.Add(lblNome, 0, 0);
-            linha.Controls.Add(lblVal, 1, 0);
-            linha.Controls.Add(barra, 2, 0);
-
+            var (coluna, nomeBonito) = stats[i];
+            var lblNome = CriarLabel(20, ContentAlignment.MiddleLeft);
+            lblNome.Text = nomeBonito;
+            var lblVal = CriarLabel(20, ContentAlignment.MiddleRight);
+            lblVal.Text = "0";
+            var barra = new BarraPixel { Margin = new Padding(8, 0, 2, 0) };
+            linhas.Controls.Add(lblNome, 0, i);
+            linhas.Controls.Add(lblVal, 1, i);
+            linhas.Controls.Add(barra, 2, i);
             barrasStats[coluna] = (barra, lblVal);
-            layout.Controls.Add(linha);
         }
+        lblTotalStats.ForeColor = Estilo.Vermelho;
+        linhas.Controls.Add(lblTotalStats, 0, stats.Length);
+        linhas.SetColumnSpan(lblTotalStats, 3);
+        var cartaoStats = new Cartao("ESTATÍSTICAS BASE");
+        cartaoStats.Controls.Add(linhas);
 
-        lblTotalStats.Margin = new Padding(0, 10, 0, 0);
-        layout.Controls.Add(lblTotalStats);
-
-        card.Controls.Add(layout);
-        return card;
+        var tudo = CriarTabuleiro(new[] { -100 }, new[] { 80, 44, 94, 98, -100 });
+        tudo.Controls.Add(cartaoNome, 0, 0);
+        tudo.Controls.Add(tipos, 0, 1);
+        tudo.Controls.Add(fisico, 0, 2);
+        tudo.Controls.Add(cartaoTextos, 0, 3);
+        tudo.Controls.Add(cartaoStats, 0, 4);
+        return tudo;
     }
-
-    static Panel CriarSeparador() => new() { Width = 380, Height = 1, BackColor = Color.FromArgb(230, 230, 230), Margin = new Padding(0, 12, 0, 12) };
 
     static Color CorDoTipo(string tipo) => tipo.Trim().ToLower() switch
     {
@@ -227,20 +285,37 @@ class Janela : MaterialForm
         g.BackgroundColor = Color.White;
         g.RowHeadersVisible = false;
         g.AllowUserToResizeRows = false;
-        g.RowTemplate.Height = 32;
-        g.ColumnHeadersHeight = 36;
-        g.GridColor = Color.FromArgb(238, 238, 238);
+        g.RowTemplate.Height = 30;
+        g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        g.ColumnHeadersHeight = 32;
+        g.GridColor = Estilo.Grelha;
         g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
         g.EnableHeadersVisualStyles = false;
-        g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(211, 47, 47);
+        g.ColumnHeadersDefaultCellStyle.BackColor = Estilo.Carvao;
         g.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
-        g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-        g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Color.FromArgb(211, 47, 47);
-        g.DefaultCellStyle.Font = new Font("Segoe UI", 9.5f);
-        g.DefaultCellStyle.SelectionBackColor = Color.FromArgb(255, 205, 210);
+        g.ColumnHeadersDefaultCellStyle.Font = Estilo.Letra(20);
+        g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Estilo.Carvao;
+        g.DefaultCellStyle.Font = Estilo.Letra(20);
+        g.DefaultCellStyle.ForeColor = Estilo.Texto;
+        g.DefaultCellStyle.SelectionBackColor = Estilo.AzulClaro;
         g.DefaultCellStyle.SelectionForeColor = Color.Black;
-        g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(250, 250, 250);
+        g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(247, 248, 250);
         g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        g.CellPainting += PintarTipo;
+    }
+
+    // Nas colunas de tipo, mostra uma placa com a cor do tipo em vez do texto
+    static void PintarTipo(object? sender, DataGridViewCellPaintingEventArgs e)
+    {
+        if (e.RowIndex < 0 || e.ColumnIndex < 0 || e.Graphics == null) return;
+        if (((DataGridView)sender!).Columns[e.ColumnIndex].Name is not ("Tipo 1" or "Tipo 2" or "Tipo")) return;
+        string tipo = e.Value?.ToString() ?? "";
+        if (tipo == "") return;
+        e.PaintBackground(e.CellBounds, (e.State & DataGridViewElementStates.Selected) != 0);
+        var r = new Rectangle(e.CellBounds.X + 2, e.CellBounds.Y + 3, Math.Min(e.CellBounds.Width - 6, 100), e.CellBounds.Height - 7);
+        PlacaTipo.Desenhar(e.Graphics, r, tipo.ToUpper(), CorDoTipo(tipo), 19);
+        e.Handled = true;
     }
 
     DataTable Consultar(string sql, params (string, object)[] parametros)
@@ -278,7 +353,7 @@ class Janela : MaterialForm
             adapter.Fill(tabela);
             grid.DataSource = tabela;
 
-            // A lista de Pokémon é fixa: só se podem editar os existentes
+            // Aqui só se editam os Pokémon existentes: para adicionar e remover há botões no separador Pokédex
             bool fixa = cbTabelas.SelectedItem?.ToString() == "pokemon";
             grid.AllowUserToAddRows = !fixa;
             grid.AllowUserToDeleteRows = !fixa;
@@ -324,6 +399,64 @@ class Janela : MaterialForm
         }
     }
 
+    // Abre o formulário; a SP sp_adicionar_pokemon valida e insere
+    void AdicionarPokemon()
+    {
+        try
+        {
+            static IEnumerable<string> Nomes(DataTable t) => t.AsEnumerable().Select(r => r["nome"].ToString()!);
+            var geracoes = Nomes(Consultar("SELECT nome FROM geracao ORDER BY ano"));
+            var tipos = Nomes(Consultar("SELECT nome FROM tipo ORDER BY nome"));
+            int proximo = (int)Consultar("SELECT ISNULL(MAX(numero_pokedex), 0) + 1 AS n FROM pokemon").Rows[0]["n"];
+
+            using var janela = new JanelaAdicionar(geracoes, tipos, proximo, p => Procedimento("sp_adicionar_pokemon", p));
+            if (janela.ShowDialog(this) != DialogResult.OK) return;
+
+            // Mostra o novo Pokémon na lista
+            txtPesquisa.Text = "";
+            Pesquisar();
+            foreach (DataGridViewRow linha in gridPokemon.Rows)
+                if (linha.Cells["Nº"].Value is int n && n == janela.NumeroAdicionado)
+                {
+                    gridPokemon.CurrentCell = linha.Cells["Nº"];
+                    AtualizarDetalhesEMovimentos();
+                    break;
+                }
+
+            // Atualiza o separador Tabelas, se não houver lá alterações por guardar
+            if (tabela?.GetChanges() == null) CarregarTabela();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Erro");
+        }
+    }
+
+    // Pede confirmação; a SP sp_remover_pokemon apaga o Pokémon e tudo o que depende dele
+    void RemoverPokemon()
+    {
+        if (gridPokemon.CurrentRow?.Cells["Nº"].Value is not int id) return;
+        string nome = gridPokemon.CurrentRow.Cells["Nome"].Value?.ToString() ?? "";
+
+        var resposta = MessageBox.Show(this,
+            $"Remover o {nome} (Nº{id:D3})?\n\nAs habilidades, os movimentos e as evoluções dele também são apagados. Não dá para desfazer.",
+            "Remover Pokémon", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+        if (resposta != DialogResult.Yes) return;
+
+        try
+        {
+            Procedimento("sp_remover_pokemon", ("@numero", id));
+            txtPesquisa.Text = "";
+            Pesquisar();
+            AtualizarDetalhesEMovimentos();
+            if (tabela?.GetChanges() == null) CarregarTabela();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Erro");
+        }
+    }
+
     void AtualizarDetalhesEMovimentos()
     {
         if (gridPokemon.CurrentRow == null) return;
@@ -339,23 +472,13 @@ class Janela : MaterialForm
         string peso = row.Cells["peso"]?.Value?.ToString() ?? "0";
 
         // Cabeçalho e Badges de Tipo
-        lblGeracao.Text = geracao.ToUpper();
-        lblNumeroNome.Text = $"#{id:D3}  {nome.ToUpper()}";
-        lblInfoFisica.Text = $"{categoria}  •  Altura: {altura} m  |  Peso: {peso} kg";
-
-        lblBadgeTipo1.Text = t1.ToUpper();
-        lblBadgeTipo1.BackColor = CorDoTipo(t1);
-
-        if (string.IsNullOrWhiteSpace(t2))
-        {
-            lblBadgeTipo2.Visible = false;
-        }
-        else
-        {
-            lblBadgeTipo2.Visible = true;
-            lblBadgeTipo2.Text = t2.ToUpper();
-            lblBadgeTipo2.BackColor = CorDoTipo(t2);
-        }
+        lblGeracao.Text = geracao;
+        cartaoNome.MudarTitulo($"Nº{id:D3}  {nome.ToUpper()}");
+        lblCategoria.Text = categoria;
+        lblAltura.Text = $" ALT   {altura} m";
+        lblPeso.Text = $" PESO  {peso} kg";
+        placaTipo1.Mostrar(t1, CorDoTipo(t1));
+        placaTipo2.Mostrar(t2, CorDoTipo(t2));
 
         // Estatísticas (o Total vem da UDF fn_total_stats, através da view)
         foreach (var (coluna, (barra, lblVal)) in barrasStats)

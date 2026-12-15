@@ -87,6 +87,42 @@ BEGIN
 END
 GO
 
+-- Adiciona um Pokemon. O resto dos valores (nome, medidas, estatisticas) e validado em trg_pokemon_validar
+-- Os textos tem 200 caracteres para o excesso ser recusado aqui, em vez de cortado sem aviso
+CREATE OR ALTER PROCEDURE sp_adicionar_pokemon
+    @numero INT, @nome VARCHAR(200), @categoria VARCHAR(200), @geracao VARCHAR(50),
+    @tipo_primario VARCHAR(50), @tipo_secundario VARCHAR(50) = NULL,
+    @altura DECIMAL(5,2), @peso DECIMAL(5,2),
+    @hp INT, @ataque INT, @defesa INT, @ataque_especial INT, @defesa_especial INT, @velocidade INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @nome = LTRIM(RTRIM(@nome));
+    SET @categoria = LTRIM(RTRIM(@categoria));
+
+    IF ISNULL(@nome, '') = '' OR ISNULL(@categoria, '') = ''
+        THROW 50003, N'O nome e a categoria não podem ficar vazios.', 1;
+    IF LEN(@nome) > 50 OR LEN(@categoria) > 50
+        THROW 50003, N'O nome e a categoria têm no máximo 50 caracteres.', 1;
+    IF NOT EXISTS (SELECT 1 FROM geracao WHERE nome = @geracao)
+        THROW 50003, N'Essa geração não existe.', 1;
+    IF NOT EXISTS (SELECT 1 FROM tipo WHERE nome = @tipo_primario)
+       OR (@tipo_secundario IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tipo WHERE nome = @tipo_secundario))
+        THROW 50003, N'Esse tipo não existe.', 1;
+    IF EXISTS (SELECT 1 FROM pokemon WHERE numero_pokedex = @numero)
+        THROW 50003, N'Já existe um Pokémon com esse número.', 1;
+    IF EXISTS (SELECT 1 FROM pokemon WHERE nome = @nome)
+        THROW 50003, N'Já existe um Pokémon com esse nome.', 1;
+    IF @tipo_secundario = @tipo_primario
+        THROW 50003, N'Os dois tipos têm de ser diferentes.', 1;
+
+    INSERT INTO pokemon (numero_pokedex, nome, altura, peso, categoria, geracao_nome, tipo_primario, tipo_secundario,
+                         hp, ataque, defesa, ataque_especial, defesa_especial, velocidade)
+    VALUES (@numero, @nome, @altura, @peso, @categoria, @geracao, @tipo_primario, @tipo_secundario,
+            @hp, @ataque, @defesa, @ataque_especial, @defesa_especial, @velocidade);
+END
+GO
+
 -- Apaga um Pokemon. As evolucoes em que e "seguinte" sao apagadas aqui;
 -- habilidades, movimentos e evolucoes em que e "anterior" saem por ON DELETE CASCADE
 CREATE OR ALTER PROCEDURE sp_remover_pokemon @numero INT AS
@@ -107,6 +143,15 @@ GO
 CREATE OR ALTER TRIGGER trg_pokemon_validar ON pokemon AFTER INSERT, UPDATE AS
 BEGIN
     SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM inserted WHERE numero_pokedex NOT BETWEEN 1 AND 9999)
+        THROW 50002, N'O número tem de estar entre 1 e 9999.', 1;
+    IF EXISTS (SELECT 1 FROM inserted WHERE LTRIM(RTRIM(nome)) = '' OR LTRIM(RTRIM(categoria)) = '')
+        THROW 50002, N'O nome e a categoria não podem ficar vazios.', 1;
+    -- So letras (com acentos), numeros, espaco e . : ' -
+    IF EXISTS (SELECT 1 FROM inserted
+               WHERE nome COLLATE Latin1_General_CI_AS LIKE '%[^a-z0-9 .:''-]%'
+                  OR categoria COLLATE Latin1_General_CI_AS LIKE '%[^a-z0-9 .:''-]%')
+        THROW 50002, N'O nome e a categoria só podem ter letras, números, espaços e . : '' -', 1;
     IF EXISTS (SELECT 1 FROM inserted WHERE altura <= 0 OR peso <= 0)
         THROW 50002, N'A altura e o peso têm de ser maiores que 0.', 1;
     IF EXISTS (SELECT 1 FROM inserted
