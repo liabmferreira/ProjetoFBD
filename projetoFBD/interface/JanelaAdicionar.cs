@@ -77,6 +77,9 @@ class JanelaAdicionar : Form
         tudo.SetColumnSpan(botoes, 2);
         Controls.Add(tudo);
 
+        // O nome não aceita algarismos (texto colado é recusado pelo trigger trg_pokemon_validar)
+        nome.KeyPress += (_, e) => e.Handled = char.IsDigit(e.KeyChar);
+
         ActiveControl = nome;
     }
 

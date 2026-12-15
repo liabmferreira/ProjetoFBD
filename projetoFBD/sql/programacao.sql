@@ -147,11 +147,13 @@ BEGIN
         THROW 50002, N'O número tem de estar entre 1 e 9999.', 1;
     IF EXISTS (SELECT 1 FROM inserted WHERE LTRIM(RTRIM(nome)) = '' OR LTRIM(RTRIM(categoria)) = '')
         THROW 50002, N'O nome e a categoria não podem ficar vazios.', 1;
-    -- So letras (com acentos), numeros, espaco e . : ' -
+    -- So letras (com acentos), espaco e . : ' - (a categoria tambem pode ter numeros)
+    IF EXISTS (SELECT 1 FROM inserted WHERE nome LIKE '%[0-9]%')
+        THROW 50002, N'O nome não pode ter números.', 1;
     IF EXISTS (SELECT 1 FROM inserted
                WHERE nome COLLATE Latin1_General_CI_AS LIKE '%[^a-z0-9 .:''-]%'
                   OR categoria COLLATE Latin1_General_CI_AS LIKE '%[^a-z0-9 .:''-]%')
-        THROW 50002, N'O nome e a categoria só podem ter letras, números, espaços e . : '' -', 1;
+        THROW 50002, N'O nome e a categoria só podem ter letras, espaços e . : '' - (a categoria também aceita números)', 1;
     IF EXISTS (SELECT 1 FROM inserted WHERE altura <= 0 OR peso <= 0)
         THROW 50002, N'A altura e o peso têm de ser maiores que 0.', 1;
     IF EXISTS (SELECT 1 FROM inserted

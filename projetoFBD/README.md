@@ -1,6 +1,6 @@
 # Projeto FBD: Pokédex
 
-- `docs/`: diagrama ER e esquema relacional (os ficheiros `_corrigido` são os atuais, de acordo com `ddl.sql`)
+- `docs/`: diagrama ER (`diagrama_er_corrigido.png`) e esquema relacional (`esquema_relacional_corrigido.png`), de acordo com `ddl.sql`
 - `sql/ddl.sql`: criação da base de dados `pokemon_db` e das tabelas
 - `sql/dml.sql`: povoamento
 - `sql/programacao.sql`: middleware na BD
