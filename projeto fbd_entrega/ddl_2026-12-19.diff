@@ -1,0 +1,62 @@
+# Alteracoes ao DDL feitas em 19/12/2026, em relacao a versao de 16/12/2026
+#
+# 1. A coluna cadeia_evolutiva_id passou da tabela evolucao para a tabela pokemon.
+#    Porque: em evolucao dependia so do "anterior", que e parte da chave (anterior + condicao).
+#    Era uma dependencia parcial (violava a 2FN) e repetia a cadeia em cada evolucao.
+# 2. Em pokemon aceita NULL: nem todos os Pokemon tem uma familia registada.
+# 3. Que os dois Pokemon de uma evolucao sao da mesma cadeia e garantido pelos triggers
+#    trg_evolucao_validar e trg_pokemon_cadeia.
+#
+--- ddl_2026-12-16.sql
++++ ddl_atual.sql
+@@ -40,7 +40,8 @@
+ -- Pokemon: numero_pokedex (PK), nome, altura, peso, categoria,
+ --          hp, ataque, defesa, ataque_especial, defesa_especial, velocidade
+ -- FKs: contido -> geracao (1:N, participacao total),
+---      tipo primario (1:N, participacao total), tipo secundario (1:N, opcional)
++--      tipo primario (1:N, participacao total), tipo secundario (1:N, opcional),
++--      pertence -> cadeia_evolutiva (1:N, opcional: NULL se nao tiver familia registada)
+ CREATE TABLE pokemon (
+     numero_pokedex    INT           NOT NULL,
+     nome              VARCHAR(50)   NOT NULL,
+@@ -56,6 +57,7 @@
+     ataque_especial   INT           NOT NULL,
+     defesa_especial   INT           NOT NULL,
+     velocidade        INT           NOT NULL,
++    cadeia_evolutiva_id INT             NULL,
+     CONSTRAINT PK_pokemon PRIMARY KEY (numero_pokedex),
+     CONSTRAINT UQ_pokemon_nome UNIQUE (nome),
+     CONSTRAINT FK_pokemon_geracao FOREIGN KEY (geracao_nome)
+@@ -64,6 +66,8 @@
+         REFERENCES tipo (nome),
+     CONSTRAINT FK_pokemon_tipo_secundario FOREIGN KEY (tipo_secundario)
+         REFERENCES tipo (nome),
++    CONSTRAINT FK_pokemon_cadeia FOREIGN KEY (cadeia_evolutiva_id)
++        REFERENCES cadeia_evolutiva (id),
+     -- Um Pokemon nao pode ter o mesmo Tipo como primario e secundario
+     CONSTRAINT CK_pokemon_tipos CHECK (tipo_secundario IS NULL OR tipo_secundario <> tipo_primario),
+     CONSTRAINT CK_pokemon_numero CHECK (numero_pokedex BETWEEN 1 AND 9999),
+@@ -97,11 +101,10 @@
+ GO
+ 
+ -- Evolucao: entidade fraca identificada por pokemon ("anterior")
+--- FK total para cadeia_evolutiva (relacao "pertence")
++-- A cadeia evolutiva guarda-se no pokemon: aqui dependia so do "anterior" (parte da chave) e violava a 2FN
+ -- numero_pokedex_seguinte: Pokemon em que evolui
+ CREATE TABLE evolucao (
+     numero_pokedex_anterior  INT           NOT NULL,
+-    cadeia_evolutiva_id      INT           NOT NULL,
+     condicao                 VARCHAR(200)  NOT NULL,
+     numero_pokedex_seguinte  INT           NOT NULL,
+     CONSTRAINT PK_evolucao PRIMARY KEY (numero_pokedex_anterior, condicao),
+@@ -112,9 +115,7 @@
+     CONSTRAINT FK_evolucao_seguinte FOREIGN KEY (numero_pokedex_seguinte)
+         REFERENCES pokemon (numero_pokedex),
+     -- Um Pokemon nao pode evoluir para si proprio
+-    CONSTRAINT CK_evolucao_seguinte CHECK (numero_pokedex_seguinte <> numero_pokedex_anterior),
+-    CONSTRAINT FK_evolucao_cadeia FOREIGN KEY (cadeia_evolutiva_id)
+-        REFERENCES cadeia_evolutiva (id)
++    CONSTRAINT CK_evolucao_seguinte CHECK (numero_pokedex_seguinte <> numero_pokedex_anterior)
+ );
+ GO
+ 
